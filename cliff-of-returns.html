@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Cliff of Returns - MutualX 404 Game</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    body {
+      margin: 0;
+      font-family: 'Georgia', serif;
+      background: linear-gradient(120deg, #f7e6d3 0%, #fbeee0 100%);
+      color: #b94224;
+      overflow: hidden;
+    }
+    #gameCanvas {
+      background: none;
+      display: block;
+      margin: 40px auto 0 auto;
+      border-radius: 10px;
+      box-shadow: 0 10px 30px rgba(185,66,36,0.1);
+    }
+    #score {
+      text-align: center;
+      font-size: 1.4em;
+      margin-top: 18px;
+      font-weight: bold;
+      color: #b94224;
+    }
+    #instructions {
+      text-align: center;
+      font-size: 1em;
+      margin-top: 8px;
+      color: #b94224;
+      opacity: 0.7;
+    }
+    #gameOverMsg {
+      position: absolute;
+      top: 40%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: #fff3e6;
+      color: #b94224;
+      font-size: 2em;
+      font-weight: bold;
+      padding: 30px 50px;
+      border-radius: 18px;
+      box-shadow: 0 8px 16px rgba(185,66,36,0.13);
+      display: none;
+      z-index: 99;
+      text-align: center;
+    }
+    .mutualx-logo {
+      position: absolute;
+      top: 18px;
+      left: 30px;
+      font-size: 2em;
+      font-weight: bold;
+      color: #b94224;
+      font-family: 'Georgia', serif;
+      letter-spacing: 1px;
+    }
+    #countdown {
+      position: absolute;
+      top: 45%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      font-size: 3em;
+      font-weight: bold;
+      color: #b94224;
+      background: #fff3e6cc;
+      padding: 25px 55px;
+      border-radius: 22px;
+      box-shadow: 0 6px 18px rgba(185,66,36,0.10);
+      text-align: center;
+      display: none;
+      z-index: 100;
+    }
+  </style>
+</head>
+<body>
+  <div class="mutualx-logo">MutualX</div>
+  <div id="score">Returns: 0</div>
+  <div id="instructions">Space/↑: Jump &nbsp;|&nbsp; Collect <span style="font-weight:bold;">₹</span> &nbsp;|&nbsp; Avoid falling!</div>
+  <canvas id="gameCanvas" width="600" height="320"></canvas>
+  <div id="gameOverMsg">
+    Oops! Lost returns.<br>
+    <span style="font-size:0.7em;">Try again to maximize your portfolio!</span><br><br>
+    <button id="restartBtn" style="padding:8px 20px;background:#b94224;color:#fff;border:none;border-radius:8px;font-size:1em;cursor:pointer;">Restart</button>
+  </div>
+  <div id="countdown"></div>
+  <script>
+    // --- Game Config ---
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    let gameState = 'waiting'; // waiting, counting, running, over
+    let score = 0;
+    let gravity = 0.5;
+    let jumpPower = 9;
+    let cliffGap = 150;
+    let cliffWidth = 120;
+    let cliffHeight = 80;
+    let playerSize = 38;
+
+    // --- Player ---
+    let player = {};
+
+    // --- Cliffs & Coins ---
+    let cliffs = [];
+    let coins = [];
+
+    // --- Countdown ---
+    let countdownNumbers = ['3', '2', '1', 'Start!'];
+    let countdownIndex = 0;
+
+    // --- GameOver ---
+    function gameOver() {
+      gameState = 'over';
+      document.getElementById('gameOverMsg').style.display = 'block';
+    }
+
+    document.getElementById('restartBtn').onclick = function () {
+      restartGame();
+    };
+
+    function restartGame() {
+      // Reset cliffs, coins, and player
+      cliffs = [{ x: 0, width: cliffWidth }];
+      coins = [];
+      score = 0;
+      document.getElementById('score').innerText = 'Returns: 0';
+      document.getElementById('gameOverMsg').style.display = 'none';
+
+      // Correct player position to be on top of first cliff
+      player = {
+        x: 60,
+        y: canvas.height - cliffHeight - playerSize,
+        vy: 0,
+        onGround: true
+      };
+
+      startCountdown();
+    }
+
+    // --- Cliff Generation ---
+    function generateCliff() {
+      let last = cliffs[cliffs.length - 1];
+      let gap = cliffGap + Math.random() * 60;
+      let width = cliffWidth + Math.random() * 40;
+      cliffs.push({
+        x: last.x + last.width + gap,
+        width
+      });
+      // Place coin on new cliff
+      coins.push({
+        x: last.x + last.width + gap + width / 2 - 12,
+        y: canvas.height - cliffHeight - playerSize - 22,
+        collected: false
+      });
+    }
+
+    // --- Drawing ---
+    function drawCliffs() {
+      ctx.save();
+      for (let cliff of cliffs) {
+        ctx.fillStyle = '#f7cfa7';
+        ctx.fillRect(cliff.x, canvas.height - cliffHeight, cliff.width, cliffHeight);
+        ctx.strokeStyle = '#e2a06d';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(cliff.x, canvas.height - cliffHeight, cliff.width, cliffHeight);
+      }
+      ctx.restore();
+    }
+
+    function drawPlayer() {
+      // Pixel art/isometric sprite, drawn manually
+      // You can replace this with an actual sprite sheet for more detail
+      ctx.save();
+      let px = player.x + playerSize / 2;
+      let py = player.y + playerSize / 2;
+
+      // Draw shadow for isometric effect
+      ctx.beginPath();
+      ctx.ellipse(px, py + 18, 13, 6, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(80,42,13,0.25)";
+      ctx.fill();
+
+      // Body
+      ctx.beginPath();
+      ctx.rect(px - 6, py - 10, 12, 18);
+      ctx.fillStyle = "#4d8fdb"; // blue shirt
+      ctx.fill();
+
+      // Head
+      ctx.beginPath();
+      ctx.arc(px, py - 15, 6, 0, Math.PI * 2);
+      ctx.fillStyle = "#f8c07c";
+      ctx.fill();
+
+      // Arms
+      ctx.beginPath();
+      ctx.moveTo(px - 6, py - 7);
+      ctx.lineTo(px - 14, py - 2);
+      ctx.moveTo(px + 6, py - 7);
+      ctx.lineTo(px + 14, py - 14);
+      ctx.strokeStyle = "#f8c07c";
+      ctx.lineWidth = 4;
+      ctx.stroke();
+
+      // Legs (jumping pose)
+      ctx.beginPath();
+      ctx.moveTo(px - 3, py + 8);
+      ctx.lineTo(px - 8, py + 22);
+      ctx.moveTo(px + 3, py + 8);
+      ctx.lineTo(px + 7, py + 18);
+      ctx.strokeStyle = "#333";
+      ctx.lineWidth = 4;
+      ctx.stroke();
+
+      // Simple isometric shadow for depth
+      ctx.globalAlpha = 0.15;
+      ctx.fillStyle = "#222";
+      ctx.fillRect(px - 10, py + 20, 20, 4);
+      ctx.globalAlpha = 1;
+
+      ctx.restore();
+    }
+
+    function drawCoins() {
+      for (let coin of coins) {
+        if (coin.collected) continue;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(coin.x + 12, coin.y + 12, 12, 0, Math.PI * 2);
+        ctx.fillStyle = '#e85c2b';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#b94224';
+        ctx.stroke();
+        ctx.font = 'bold 15px Georgia';
+        ctx.fillStyle = '#fff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('₹', coin.x + 12, coin.y + 12);
+        ctx.restore();
+      }
+    }
+
+    // --- Game Loop ---
+    function gameLoop() {
+      if (gameState !== 'running') return;
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Move cliffs and coins left (simulate running)
+      for (let cliff of cliffs) cliff.x -= 3;
+      for (let coin of coins) coin.x -= 3;
+
+      // Generate new cliff if needed
+      let last = cliffs[cliffs.length - 1];
+      if (last.x + last.width < canvas.width) generateCliff();
+
+      // Remove cliffs and coins off screen
+      cliffs = cliffs.filter(c => c.x + c.width > 0);
+      coins = coins.filter(c => c.x + 24 > 0);
+
+      // Player physics
+      player.vy += gravity;
+      player.y += player.vy;
+
+      // Collision: Player with cliffs
+      let onAnyCliff = false;
+      for (let cliff of cliffs) {
+        if (
+          player.x + playerSize > cliff.x &&
+          player.x < cliff.x + cliff.width &&
+          player.y + playerSize > canvas.height - cliffHeight &&
+          player.y + playerSize < canvas.height
+        ) {
+          player.y = canvas.height - cliffHeight - playerSize;
+          player.vy = 0;
+          player.onGround = true;
+          onAnyCliff = true;
+          break;
+        }
+      }
+      if (!onAnyCliff) player.onGround = false;
+
+      // Collision: Player with coins
+      for (let coin of coins) {
+        if (!coin.collected &&
+          player.x < coin.x + 24 &&
+          player.x + playerSize > coin.x &&
+          player.y < coin.y + 24 &&
+          player.y + playerSize > coin.y
+        ) {
+          coin.collected = true;
+          score += 1;
+          document.getElementById('score').innerText = 'Returns: ' + score;
+        }
+      }
+
+      // Game over: player falls below screen
+      if (player.y > canvas.height) {
+        gameOver();
+      }
+
+      drawCliffs();
+      drawPlayer();
+      drawCoins();
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    // --- Controls ---
+    document.addEventListener('keydown', function(e) {
+      if (gameState !== 'running') return;
+      if ((e.code === 'Space' || e.code === 'ArrowUp') && player.onGround) {
+        player.vy = -jumpPower;
+        player.onGround = false;
+      }
+    });
+
+    // --- Countdown Logic ---
+    function startCountdown() {
+      gameState = 'counting';
+      countdownIndex = 0;
+      const countdownDiv = document.getElementById('countdown');
+      countdownDiv.style.display = 'block';
+      countdownDiv.innerText = countdownNumbers[countdownIndex];
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      function nextCount() {
+        countdownIndex++;
+        if (countdownIndex < countdownNumbers.length) {
+          countdownDiv.innerText = countdownNumbers[countdownIndex];
+          setTimeout(nextCount, 900);
+        } else {
+          countdownDiv.style.display = 'none';
+          gameState = 'running';
+          gameLoop();
+        }
+      }
+      setTimeout(nextCount, 900);
+    }
+
+    // --- Initial Start ---
+    restartGame();
+  </script>
+</body>
+</html>
